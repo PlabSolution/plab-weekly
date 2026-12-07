@@ -175,6 +175,28 @@
   textarea.cell.note { font-size: 13px; color: var(--text-2); min-height: 48px; }
   .tx { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.6; padding: 4px 6px; }
   .tx.note { font-size: 13px; color: var(--text-2); }
+  /* 본문 표시 (간단한 마크다운) — 입력은 그대로, 보기 화면에서만 꾸밈 */
+  .tx.md { white-space: normal; }
+  .tx.md > div { white-space: pre-wrap; }
+  .md-gap { height: 8px; }
+  .md-h { font-weight: 700; color: var(--text); margin-top: 8px; }
+  .md-h:first-child { margin-top: 0; }
+  .md-h1 { font-size: 15px; } .md-h2 { font-size: 14.5px; } .md-h3 { font-size: 14px; }
+  .md-tag { display: inline-block; font-size: 11.5px; font-weight: 700; line-height: 19px; padding: 0 7px; border-radius: 10px; background: var(--surface-3); color: var(--text-2); margin-right: 6px; vertical-align: 1px; }
+  .md-tag.t-done { background: var(--green-soft); color: var(--green); }
+  .md-tag.t-plan { background: var(--orange-soft); color: var(--orange); }
+  .md-tag.t-info { background: var(--blue-soft); color: var(--blue); }
+  .md-li { position: relative; padding-left: 14px; }
+  .md-li::before { content: "•"; position: absolute; left: 2px; color: var(--muted); }
+  .md-li.lv2 { margin-left: 14px; } .md-li.lv2::before { content: "◦"; }
+  .md-li.lv3 { margin-left: 28px; } .md-li.lv3::before { content: "▪"; font-size: 10px; top: 1px; }
+  .md-ol { position: relative; padding-left: 20px; }
+  .md-ol .n { position: absolute; left: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .md-q { border-left: 3px solid var(--line); padding-left: 8px; color: var(--text-2); }
+  .md-hr { border-top: 1px solid var(--line-2); margin: 8px 0; }
+  .tx.md code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; background: var(--surface-3); border-radius: 4px; padding: 1px 5px; }
+  .tx.md a { color: var(--accent); text-decoration: underline; overflow-wrap: anywhere; }
+  .tx.md del { color: var(--muted); }
   .meta-strip { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; padding: 0 6px; }
   .meta-strip .lb { font-size: 11.5px; color: var(--muted); }
 
@@ -491,6 +513,33 @@
   /* ---------- 유틸 ---------- */
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  /* 본문 표시용 간단한 마크다운. 먼저 esc()로 전부 이스케이프한 뒤 정해진 표시만 태그로 바꿔서, 입력한 HTML은 절대 실행되지 않음.
+     지원: # 제목, [태그] 소제목 줄, - 목록(들여쓰기 2단계까지), 1. 번호, > 인용, --- 구분선, **굵게**, `코드`, ~~취소~~, 링크 자동 연결 */
+  function mdInline(t) {
+    var codes = [];
+    t = esc(t).replace(/`([^`]+)`/g, function (_, c) { codes.push(c); return "\u0000" + (codes.length - 1) + "\u0000"; });
+    t = t.replace(/\*\*([^*]+?)\*\*/g, "<b>$1</b>").replace(/~~([^~]+?)~~/g, "<del>$1</del>")
+      .replace(/(https?:\/\/[^\s<]+[^\s<.,)\]])/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+    return t.replace(/\u0000(\d+)\u0000/g, function (_, i) { return "<code>" + codes[+i] + "</code>"; });
+  }
+  function mdTagCls(w) { return /완료|done|끝/i.test(w) ? " t-done" : /예정|진행|대기|plan/i.test(w) ? " t-plan" : /참고|공유|안내|info/i.test(w) ? " t-info" : ""; }
+  function md2html(text) {
+    var out = [], gap = false;
+    String(text || "").replace(/\r/g, "").split("\n").forEach(function (ln) {
+      var m, ind = (/^[ \t]*/.exec(ln)[0].replace(/\t/g, "  ")).length, t = ln.trim();
+      if (!t) { gap = out.length > 0; return; }
+      if (gap) { out.push('<div class="md-gap"></div>'); gap = false; }
+      if (/^(-{3,}|_{3,}|\*{3,})$/.test(t)) out.push('<div class="md-hr"></div>');
+      else if ((m = /^(#{1,3})\s+(.+)$/.exec(t))) out.push('<div class="md-h md-h' + m[1].length + '">' + mdInline(m[2]) + "</div>");
+      else if ((m = /^\[([^\]\n]{1,20})\]\s*(.*)$/.exec(t)) && !/^\[[ xX]\]/.test(t)) out.push('<div class="md-h md-h3"><span class="md-tag' + mdTagCls(m[1]) + '">' + esc(m[1]) + "</span>" + mdInline(m[2]) + "</div>");
+      else if ((m = /^[-*•·]\s+(.*)$/.exec(t))) out.push('<div class="md-li' + (ind >= 4 ? " lv3" : ind >= 2 ? " lv2" : "") + '">' + mdInline(m[1]) + "</div>");
+      else if ((m = /^(\d{1,3}[.)])\s+(.*)$/.exec(t))) out.push('<div class="md-ol"><span class="n">' + m[1] + "</span>" + mdInline(m[2]) + "</div>");
+      else if ((m = /^>\s?(.*)$/.exec(t))) out.push('<div class="md-q">' + mdInline(m[1]) + "</div>");
+      else out.push("<div>" + mdInline(ln.replace(/\s+$/, "")) + "</div>");
+    });
+    return out.join("");
+  }
+  function txHtml(text, cls) { return '<div class="tx md' + (cls ? " " + cls : "") + '">' + md2html(text) + "</div>"; }
   function pad(n) { return (n < 10 ? "0" : "") + n; }
   function kstToday() { return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()); }
   function kstNow() { return new Intl.DateTimeFormat("sv-SE", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date()); }
@@ -863,7 +912,7 @@
       '<div class="c-dec">' + (edit
         ? '<textarea class="cell" id="decText" rows="2" placeholder="대표님 판단·승인이 필요한 일 (한 줄에 하나)">' + esc(d.text) + "</textarea>" +
           '<div class="meta-strip"><span class="lb">관련 금액</span><input class="cost num" id="decCost" type="text" inputmode="decimal" value="' + esc(wonInput(d.cost)) + '" placeholder="₩ 금액"></div>'
-        : (hasText(d.text) ? '<div class="tx">' + esc(d.text) + "</div>" + (d.cost ? '<div class="meta-strip"><span class="won num">' + won(d.cost) + "</span></div>" : "") : '<div class="cell-empty">없음</div>')) + "</div>";
+        : (hasText(d.text) ? txHtml(d.text) + (d.cost ? '<div class="meta-strip"><span class="won num">' + won(d.cost) + "</span></div>" : "") : '<div class="cell-empty">없음</div>')) + "</div>";
     return h + "</div>";
   }
   var PG_OPTS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
@@ -894,10 +943,10 @@
         return '<div class="sec-blk' + (isOpen(k) && n ? " open" : "") + '" data-k="' + esc(k) + '"><div class="sec-hd">' +
           '<button class="sec-tg" type="button"' + (n ? "" : " disabled") + '><span class="chev">' + (n ? "▶" : "•") + '</span><span class="tt">' + esc(x.title || "(제목 없음)") + "</span>" +
           (n ? '<span class="cnt">' + n + "줄</span>" : "") + "</button>" + chipPg(x.progress) + chipWon(x.cost, isExtra(x.ck) ? x.ck : costLabel, x.ck) + "</div>" +
-          (n ? '<div class="sec-body"><div class="tx">' + esc(x.body) + "</div></div>" : "") + "</div>";
+          (n ? '<div class="sec-body">' + txHtml(x.body) + "</div>" : "") + "</div>";
       }).join("") + "</div>";
     }
-    if (hasText(ps.pre)) h += '<div class="tx' + (ps.secs.length ? " pre-after" : "") + '">' + esc(ps.pre) + "</div>";
+    if (hasText(ps.pre)) h += txHtml(ps.pre, ps.secs.length ? "pre-after" : "");
     var t = secTotals(ps.secs);
     var chips = chipPg(p) + (t.hasPg ? '<span class="auto">평균</span>' : "") + chipWon(sd.cost, costLabel) + (t.hasCost && sd.cost ? '<span class="auto">합계</span>' : "") + extraChips(t.extra) + staleChip(staleWeeks, p);
     return h + (chips ? '<div class="meta-strip">' + chips + "</div>" : "");
@@ -916,7 +965,7 @@
       (x.cost !== null ? '<span class="ckw">' + ckSelect(x.ck, kind) + '<input class="cost num sec-cost' + ckCls(x.ck) + '" type="text" inputmode="decimal" value="' + esc(wonInput(x.cost)) + '" placeholder="₩ 금액" aria-label="' + costLabel + ' 금액"><button class="sec-x" type="button" data-off="cost" title="금액 빼기">×</button></span>'
         : '<button class="sec-opt" type="button" data-on="cost">+ ' + costLabel + "금액</button>") +
       "</div>" +
-      '<div class="sec-body"><textarea class="cell sec-body-in" rows="2" placeholder="내용 (여러 줄 가능)">' + esc(x.body) + "</textarea></div></div>";
+      '<div class="sec-body"><textarea class="cell sec-body-in" rows="2" placeholder="내용 (여러 줄 가능) — [결제 완료] 소제목 · - 목록 · **굵게**">' + esc(x.body) + "</textarea></div></div>";
   }
   function ckSelect(ck, kind) {
     var cur = isExtra(ck) ? ck : baseWord(kind);
@@ -965,7 +1014,7 @@
   }
   function noteHtml(note, edit) {
     if (edit) return '<textarea class="cell note" rows="2" placeholder="비고">' + esc(note) + "</textarea>";
-    return hasText(note) ? '<div class="tx note">' + esc(note) + "</div>" : '<div class="cell-empty"></div>';
+    return hasText(note) ? txHtml(note, "note") : '<div class="cell-empty"></div>';
   }
   function autosize(t) { t.style.height = "auto"; t.style.height = t.scrollHeight + 2 + "px"; }
 
