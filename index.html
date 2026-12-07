@@ -627,6 +627,7 @@
   function lineCount(t) { return String(t || "").split("\n").filter(function (l) { return l.trim(); }).length; }
   var OPEN = {};   // 펼친 소제목 기억 (화면을 다시 그려도 유지)
   var ALL_OPEN = false;
+  var VIEW_MODE = false;   /* 내 보고서를 남들이 보는 모양(마크다운 표시)으로 미리 보기. 고친 내용은 state.cur.report에 담아 두고 저장도 가능 */
   var NOTES_HIDDEN = store("plab-weekly-notes-hidden") === true;   // 비고 접기 (이 브라우저에 기억)
 
   function sideEmpty() { return { text: "", progress: null, cost: 0, note: "" }; }
@@ -861,17 +862,19 @@
       $("app").innerHTML = whoHtml(m, '<span class="pill bad">탭 없음</span>') + "</div>" + body;
       return;
     }
-    var edit = c.access === "edit", r = c.report, s = stats(r), ok = hasContent(r);
+    var mine2 = c.access === "edit", edit = mine2 && !VIEW_MODE, r = c.report, s = stats(r), ok = hasContent(r);
     var meta = '<span class="pill ' + (ok ? "ok" : "warn") + '" id="subPill">' + (ok ? "제출" : "미작성") + "</span>" +
       '<span id="whoStats">' + whoStats(s) + "</span>" +
       (r.updatedAt ? "<span>· 최종 저장 " + esc(r.updatedAt) + "</span>" : "");
-    var acts = '<div class="acts"><button class="btn" type="button" id="toggleNotes"></button><button class="btn" type="button" id="toggleAll">' + (ALL_OPEN ? "소제목 모두 접기" : "소제목 모두 펼치기") + "</button>" + (!edit && c.fileUrl ? '<a class="btn" href="' + esc(c.fileUrl) + '" target="_blank" rel="noopener">시트 열기 ↗</a>' : "") + "</div>";
+    var acts = '<div class="acts"><button class="btn" type="button" id="toggleNotes"></button><button class="btn" type="button" id="toggleAll">' + (ALL_OPEN ? "소제목 모두 접기" : "소제목 모두 펼치기") + "</button>" +
+      (mine2 ? '<button class="btn' + (VIEW_MODE ? " primary" : "") + '" type="button" id="toggleView" title="다른 사람에게 보이는 모양(목록·소제목 꾸밈)으로 봐요">' + (VIEW_MODE ? "편집하기" : "보기 모드") + "</button>" : "") +
+      (!mine2 && c.fileUrl ? '<a class="btn" href="' + esc(c.fileUrl) + '" target="_blank" rel="noopener">시트 열기 ↗</a>' : "") + "</div>";
     $("app").innerHTML = whoHtml(m, meta) + acts + "</div>" + tableHtml(r, edit) +
       (edit ? '<div class="table-acts"><button class="btn" type="button" id="addRow">+ 업무 구분 추가</button>' +
         '<span class="hint">■ 소제목을 누르면 펼쳐짐 · 소제목마다 진행률/금액을 넣으면 업무구분 진행률(평균)·금액(합계)이 자동 계산 · 금액은 "30만", "1.2억", "300000" 모두 입력 가능 · Ctrl+S 저장</span></div>' : "");
-    $("savebar").hidden = !edit;
+    $("savebar").hidden = !mine2;
     refreshNotes();
-    if (edit) {
+    if (mine2) {
       $("sheetLink").hidden = !c.fileUrl; if (c.fileUrl) $("sheetLink").href = c.fileUrl;
       setSaveStatus();
       Array.prototype.forEach.call(document.querySelectorAll(".rt textarea"), autosize);
@@ -1059,7 +1062,7 @@
     return { r: old.r || null, text: t.value.replace(/\s+$/, ""), cost: parseWon($("decCost").value), note: old.note || "" };
   }
   function collect() {
-    var rt = $("rt"); if (!rt) return state.cur.report;
+    var rt = $("rt"); if (!rt || VIEW_MODE) return state.cur.report;
     var r = state.cur.report;
     r.rows = domRows().filter(function (g) { return g.r || hasText(g.cat) || hasText(g.last.text) || hasText(g.next.text) || hasText(g.last.note) || hasText(g.next.note); });
     r.decision = readDecision();
@@ -1142,6 +1145,7 @@
   app.addEventListener("click", function (e) {
     var t = e.target;
     var g = t.closest("[data-go]"); if (g) { select(g.dataset.go); return; }
+    if (t.closest("#toggleView")) { if (!VIEW_MODE) collect(); VIEW_MODE = !VIEW_MODE; renderReport(); return; }
     if (t.closest("#toggleNotes")) { setNotesHidden(!NOTES_HIDDEN); return; }
     if (NOTES_HIDDEN && t.closest(".rt.no-note .c-cat[data-note]") && !t.closest("textarea, button")) { setNotesHidden(false); return; }
     if (t.closest("#toggleAll")) {
@@ -1218,7 +1222,7 @@
     }
   });
   function rerenderTable() {
-    $("rt").outerHTML = tableHtml(state.cur.report, true);
+    $("rt").outerHTML = tableHtml(state.cur.report, !VIEW_MODE);
     Array.prototype.forEach.call(document.querySelectorAll(".rt textarea"), autosize);
   }
   $("saveBtn").addEventListener("click", function () { save(false); });
